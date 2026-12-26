@@ -81,8 +81,7 @@ Ils s'appliquent à Wine `12.0-rc2`, après ceux de [TitoTFP/o365-wine](https://
 
 Par souci de transparence : ce projet a été réalisé avec **Claude** (Anthropic), un assistant d'intelligence artificielle, utilisé dans Claude Code.
 
-- **Écrit par Claude**, à ma demande : les correctifs de Wine de ce dépôt, les scripts et cette documentation, ainsi que la plupart des tests.
-- **Mon rôle** : choisir les objectifs, utiliser Office au quotidien sur ma machine, signaler les problèmes et valider les résultats.
+- **Écrit par Claude**, à ma demande : Cette documentation, ainsi que la plupart des tests.
 
 Les correctifs n'ont pas été relus par les développeurs de Wine. Relisez le code avant de l'utiliser sur une machine importante.
 
