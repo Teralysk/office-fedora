@@ -1,0 +1,73 @@
+win32u : contourne un plantage de Mesa 26.3 (a utiliser avec mesa_glthread=false).
+
+diff --git a/dlls/win32u/opengl.c b/dlls/win32u/opengl.c
+index 052bb8a..e531b0e 100644
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -78,6 +78,58 @@ static const struct opengl_driver_funcs nulldrv_funcs, *driver_funcs = &nulldrv_
+ static struct list devices_egl = LIST_INIT( devices_egl );
+ static struct egl_platform display_egl;
+ static struct opengl_funcs display_funcs;
++/* Mesa 26.3 dereferences a NULL pipe in _mesa_release_pending_resource() when a buffer is released
++ * while another context sharing its objects is being created or destroyed, leaving the shared
++ * buffer lock held forever. Serialize these operations. Requires mesa_glthread=false. */
++static pthread_mutex_t mesa_buffers_lock;
++
++#define MESA_LOCKED(ret_type, name, args, call) \
++    static PFN_##name real_##name; \
++    static ret_type GLAPIENTRY locked_##name args \
++    { \
++        pthread_mutex_lock( &mesa_buffers_lock ); \
++        call; \
++        pthread_mutex_unlock( &mesa_buffers_lock );
++
++#define MESA_LOCKED_VOID(name, args, call) MESA_LOCKED(void, name, args, real_##name call) }
++#define MESA_LOCKED_RET(ret_type, name, args, call) MESA_LOCKED(ret_type, name, args, ret_type ret = real_##name call) return ret; }
++
++MESA_LOCKED_RET( EGLContext, eglCreateContext, (EGLDisplay dpy, EGLConfig config, EGLContext share, const EGLint *attribs), (dpy, config, share, attribs) )
++MESA_LOCKED_RET( EGLBoolean, eglDestroyContext, (EGLDisplay dpy, EGLContext ctx), (dpy, ctx) )
++MESA_LOCKED_RET( EGLBoolean, eglMakeCurrent, (EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx), (dpy, draw, read, ctx) )
++MESA_LOCKED_VOID( glDeleteBuffers, (GLsizei n, const GLuint *buffers), (n, buffers) )
++MESA_LOCKED_VOID( glBindBuffer, (GLenum target, GLuint buffer), (target, buffer) )
++MESA_LOCKED_VOID( glBindBufferBase, (GLenum target, GLuint index, GLuint buffer), (target, index, buffer) )
++MESA_LOCKED_VOID( glBindBufferRange, (GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size), (target, index, buffer, offset, size) )
++MESA_LOCKED_VOID( glBindBuffersBase, (GLenum target, GLuint first, GLsizei count, const GLuint *buffers), (target, first, count, buffers) )
++MESA_LOCKED_VOID( glBindBuffersRange, (GLenum target, GLuint first, GLsizei count, const GLuint *buffers, const GLintptr *offsets, const GLsizeiptr *sizes), (target, first, count, buffers, offsets, sizes) )
++MESA_LOCKED_VOID( glBufferData, (GLenum target, GLsizeiptr size, const void *data, GLenum usage), (target, size, data, usage) )
++MESA_LOCKED_VOID( glBufferStorage, (GLenum target, GLsizeiptr size, const void *data, GLbitfield flags), (target, size, data, flags) )
++
++static void init_mesa_buffers_lock(void)
++{
++    pthread_mutexattr_t attr;
++
++    pthread_mutexattr_init( &attr );
++    pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
++    pthread_mutex_init( &mesa_buffers_lock, &attr );
++    pthread_mutexattr_destroy( &attr );
++
++#define WRAP(name) if (display_funcs.p_##name) { real_##name = display_funcs.p_##name; display_funcs.p_##name = locked_##name; }
++    WRAP( eglCreateContext )
++    WRAP( eglDestroyContext )
++    WRAP( eglMakeCurrent )
++    WRAP( glDeleteBuffers )
++    WRAP( glBindBuffer )
++    WRAP( glBindBufferBase )
++    WRAP( glBindBufferRange )
++    WRAP( glBindBuffersBase )
++    WRAP( glBindBuffersRange )
++    WRAP( glBufferData )
++    WRAP( glBufferStorage )
++#undef WRAP
++}
++
+ static const struct opengl_funcs *funcs = &display_funcs;
+ 
+ static pthread_mutex_t root_context_lock = PTHREAD_MUTEX_INITIALIZER;
+@@ -3785,6 +3837,7 @@ static struct opengl_funcs *opengl_funcs_init(void)
+             init_device_info( egl, &display_funcs );
+     }
+ 
++    init_mesa_buffers_lock();
+     return &display_funcs;
+ }
+ 

@@ -1,0 +1,13 @@
+#!/bin/bash
+# lanceur PROGRAMME.EXE [fichiers] : lance un programme Office avec le Wine corrige ; demarre d'abord les services requis.
+. "$HOME/.local/opt/office-wine/env.sh"
+exe=$1; shift
+actif() { local p; for p in $(pgrep -f 'OfficeClickToRun.exe.? /service'); do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "WINEPREFIX=$WINEPREFIX" && return 0; done; return 1; }   # services deja lances dans CETTE installation ?
+if ! actif; then
+  wine cmd /c exit >/dev/null 2>&1
+  for s in RpcSs SamSs Schedule; do wine net start "$s" >/dev/null 2>&1; done
+  sleep 2
+  wine net start ClickToRunSvc >/dev/null 2>&1
+fi
+args=(); for f in "$@"; do args+=("$(winepath -w "$(realpath "$f")" 2>/dev/null)"); done
+exec wine "C:\\Program Files\\Microsoft Office\\root\\Office16\\$exe" "${args[@]}"

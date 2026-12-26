@@ -1,0 +1,45 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Wine]
+"Version"="win10"
+
+[HKEY_CURRENT_USER\Software\Wine\DllOverrides]
+"riched20"="native,builtin"
+"msxml6"="native,builtin"
+"gdiplus"="native,builtin"
+"*msvcp140"="native,builtin"
+"*vcruntime140"="native,builtin"
+"*vcruntime140_1"="native,builtin"
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Common\Graphics]
+"DisableHardwareAcceleration"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Common\Identity]
+"DisableAADWAM"=dword:00000001
+"DisableMSAWAM"=dword:00000001
+"DisableADALatopWAMOverride"=dword:00000001
+"EnableADAL"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Common\ExperimentConfigs\ExternalFeatureOverrides\all]
+"Microsoft.Office.Identity.TestGate.DisableBrokerForOneAuth"="true"
+"Microsoft.Office.Identity.CG.EnableOneAuthChangeGates"="true"
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Common\ExperimentConfigs\ExternalFeatureOverrides\powerpoint]
+"Microsoft.Office.Identity.TestGate.DisableBrokerForOneAuth"="true"
+"Microsoft.Office.Identity.CG.EnableOneAuthChangeGates"="true"
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Common\Licensing\LicensingNext]
+"O365ProPlusRetail"=dword:00000002
+
+[HKEY_CURRENT_USER\Control Panel\Desktop]
+"FontSmoothing"="2"
+"FontSmoothingType"=dword:00000002
+"FontSmoothingGamma"=dword:00000578
+"FontSmoothingOrientation"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"Segoe UI Emoji"="Noto Emoji"
+"Segoe UI Symbol"="Symbola"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\msedgewebview2.exe]
+"Version"="win7"

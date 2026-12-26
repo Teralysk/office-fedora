@@ -1,0 +1,51 @@
+d2d1 : les degrades transparents ne sont plus trop vifs.
+
+diff --git a/dlls/d2d1/device.c b/dlls/d2d1/device.c
+index 62a6aa7..a824cf9 100644
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -5011,6 +5011,12 @@ static const char shape_ps_code[] =
+     "    nointerpolation float2x2 stroke_transform : STROKE_TRANSFORM;\n"
+     "};\n"
+     "\n"
++    "/* Gradient stops use straight alpha, render targets are premultiplied. */\n"
++    "float4 premultiply(float4 colour)\n"
++    "{\n"
++    "    return float4(colour.rgb * colour.a, colour.a);\n"
++    "}\n"
++    "\n"
+     "float4 sample_gradient(Buffer<float4> gradient, uint stop_count, float position)\n"
+     "{\n"
+     "    float4 c_low, c_high;\n"
+@@ -5031,7 +5037,7 @@ static const char shape_ps_code[] =
+     "        c_high = gradient.Load(i * 2 + 1);\n"
+     "\n"
+     "        if (position >= p_low && position <= p_high)\n"
+-    "            return lerp(c_low, c_high, (position - p_low) / (p_high - p_low));\n"
++    "            return p_high > p_low ? lerp(c_low, c_high, (position - p_low) / (p_high - p_low)) : c_high;\n"
+     "\n"
+     "        p_low = p_high;\n"
+     "        c_low = c_high;\n"
+@@ -5054,7 +5060,7 @@ static const char shape_ps_code[] =
+     "    v_q = end - start;\n"
+     "    p = dot(v_q, v_p) / dot(v_q, v_q);\n"
+     "\n"
+-    "    return sample_gradient(gradient, stop_count, p);\n"
++    "    return premultiply(sample_gradient(gradient, stop_count, p));\n"
+     "}\n"
+     "\n"
+     "float4 brush_radial(struct brush brush, Buffer<float4> gradient, float2 position)\n"
+@@ -5083,11 +5089,11 @@ static const char shape_ps_code[] =
+     "     * c = q⃑·q⃑ - 1\n"
+     "     * t = -b + √(b² - c) */\n"
+     "    l = length(v_p);\n"
+-    "    b = dot(v_p, v_q) / l;\n"
++    "    b = l > 0.0 ? dot(v_p, v_q) / l : 0.0;\n"
+     "    c = dot(v_q, v_q) - 1.0;\n"
+     "    t = -b + sqrt(b * b - c);\n"
+     "\n"
+-    "    return sample_gradient(gradient, stop_count, l / t);\n"
++    "    return premultiply(sample_gradient(gradient, stop_count, l / t));\n"
+     "}\n"
+     "\n"
+     "float4 brush_bitmap(struct brush brush, Texture2D t, SamplerState s, float2 position)\n"

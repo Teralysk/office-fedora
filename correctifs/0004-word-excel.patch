@@ -1,0 +1,215 @@
+msi, ole32, d2d1 : outils d'orthographe trouves, insertion de graphiques sans blocage, texte visible pendant la saisie dans Excel.
+
+diff --git a/dlls/d2d1/device.c b/dlls/d2d1/device.c
+index 3714a69..62a6aa7 100644
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -2951,6 +2951,31 @@ static float d2d_effect_get_scale(const struct d2d_device_context *context, cons
+     return context->drawing_state.unitMode == D2D1_UNIT_MODE_PIXELS ? scale : scale * context->desc.dpiX / 96.0f;
+ }
+ 
++/* Get the matrix of a transform effect. The depth part of a 3D transform is ignored. */
++static bool d2d_effect_get_transform(struct d2d_effect *effect, const CLSID *clsid, D2D1_MATRIX_3X2_F *t)
++{
++    D2D1_MATRIX_4X4_F m;
++
++    if (IsEqualGUID(clsid, &CLSID_D2D12DAffineTransform))
++        return d2d_effect_get_property(effect, D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX, t, sizeof(*t));
++
++    if (!IsEqualGUID(clsid, &CLSID_D2D13DTransform)
++            || !d2d_effect_get_property(effect, D2D1_3DTRANSFORM_PROP_TRANSFORM_MATRIX, &m, sizeof(m)))
++        return false;
++    if (m._14 != 0.0f || m._24 != 0.0f || m._44 != 1.0f)
++    {
++        FIXME("Ignoring perspective transform.\n");
++        return false;
++    }
++    t->_11 = m._11;
++    t->_12 = m._12;
++    t->_21 = m._21;
++    t->_22 = m._22;
++    t->_31 = m._41;
++    t->_32 = m._42;
++    return true;
++}
++
+ static float d2d_effect_get_margin(struct d2d_device_context *context, ID2D1Image *image,
+         const D2D1_MATRIX_3X2_F *transform, unsigned int depth)
+ {
+@@ -2962,8 +2987,7 @@ static float d2d_effect_get_margin(struct d2d_device_context *context, ID2D1Imag
+ 
+     if (!effect || depth > 32 || !d2d_effect_get_property(effect, D2D1_PROPERTY_CLSID, &clsid, sizeof(clsid)))
+         return 0.0f;
+-    if (IsEqualGUID(&clsid, &CLSID_D2D12DAffineTransform) && d2d_effect_get_property(effect,
+-            D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX, &t, sizeof(t)))
++    if (d2d_effect_get_transform(effect, &clsid, &t))
+     {
+         d2d_matrix_multiply(&t, &m);
+         m = t;
+@@ -3388,7 +3412,7 @@ static bool d2d_effect_evaluate(struct d2d_device_context *context, ID2D1Image *
+     size_t i, count = (size_t)size.width * size.height;
+     struct d2d_effect_buffer inputs[8] = {{{0}}};
+     struct d2d_render_info *render_info;
+-    D2D1_MATRIX_3X2_F m = *transform;
++    D2D1_MATRIX_3X2_F m = *transform, t;
+     unsigned int j, input_count;
+     bool ret = false;
+     float color[4];
+@@ -3416,15 +3440,11 @@ static bool d2d_effect_evaluate(struct d2d_device_context *context, ID2D1Image *
+         return true;
+     }
+ 
+-    if (IsEqualGUID(&clsid, &CLSID_D2D12DAffineTransform))
++    if (d2d_effect_get_transform(effect, &clsid, &t))
+     {
+-        D2D1_MATRIX_3X2_F t;
+-
+-        if (d2d_effect_get_property(effect, D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX, &t, sizeof(t)))
+-        {
+-            d2d_matrix_multiply(&t, &m);
+-            m = t;
+-        }
++        TRACE("transform {%.8e, %.8e, %.8e, %.8e, %.8e, %.8e}.\n", t._11, t._12, t._21, t._22, t._31, t._32);
++        d2d_matrix_multiply(&t, &m);
++        m = t;
+     }
+ 
+     input_count = min(effect->input_count, ARRAY_SIZE(inputs));
+@@ -3479,7 +3499,7 @@ static bool d2d_effect_evaluate(struct d2d_device_context *context, ID2D1Image *
+         if (d2d_effect_get_property(effect, 0, &matrix, sizeof(matrix)))
+             d2d_effect_buffer_color_matrix(&inputs[0], &matrix, alpha_mode == 2);
+     }
+-    else if (IsEqualGUID(&clsid, &CLSID_D2D1Crop))
++    else if (IsEqualGUID(&clsid, &CLSID_D2D1Crop) || IsEqualGUID(&clsid, &CLSID_D2D1Atlas))
+     {
+         float scale = context->drawing_state.unitMode == D2D1_UNIT_MODE_PIXELS ? 1.0f : context->desc.dpiX / 96.0f;
+         D2D1_RECT_F bounds;
+@@ -3487,6 +3507,7 @@ static bool d2d_effect_evaluate(struct d2d_device_context *context, ID2D1Image *
+ 
+         if (d2d_effect_get_property(effect, 0, color, sizeof(color)))
+         {
++            TRACE("crop {%.8e, %.8e, %.8e, %.8e}.\n", color[0], color[1], color[2], color[3]);
+             d2d_rect_set(&bounds, FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+             for (j = 0; j < 4; ++j)
+             {
+@@ -3506,7 +3527,7 @@ static bool d2d_effect_evaluate(struct d2d_device_context *context, ID2D1Image *
+             }
+         }
+     }
+-    else if (IsEqualGUID(&clsid, &CLSID_D2D12DAffineTransform))
++    else if (IsEqualGUID(&clsid, &CLSID_D2D12DAffineTransform) || IsEqualGUID(&clsid, &CLSID_D2D13DTransform))
+     {
+         /* Already applied to the input. */
+     }
+@@ -3606,6 +3627,25 @@ static void d2d_device_context_draw_effect(struct d2d_device_context *context, I
+     context->drawing_state.transform = saved;
+ }
+ 
++static ID3D11BlendState *d2d_device_context_create_mask_invert_blend_state(struct d2d_device_context *context)
++{
++    D3D11_BLEND_DESC desc;
++    ID3D11BlendState *bs;
++
++    memset(&desc, 0, sizeof(desc));
++    desc.RenderTarget[0].BlendEnable = TRUE;
++    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_INV_DEST_COLOR;
++    desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_COLOR;
++    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
++    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
++    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
++    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
++    desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
++    if (FAILED(ID3D11Device1_CreateBlendState(context->d3d_device, &desc, &bs)))
++        return NULL;
++    return bs;
++}
++
+ static void STDMETHODCALLTYPE d2d_device_context_DrawImage(ID2D1DeviceContext6 *iface, ID2D1Image *image,
+         const D2D1_POINT_2F *target_offset, const D2D1_RECT_F *image_rect, D2D1_INTERPOLATION_MODE interpolation_mode,
+         D2D1_COMPOSITE_MODE composite_mode)
+@@ -3634,6 +3674,20 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawImage(ID2D1DeviceContext6 *
+         return;
+     }
+ 
++    if (composite_mode == D2D1_COMPOSITE_MODE_MASK_INVERT)
++    {
++        ID3D11BlendState *prev_bs = context->bs, *bs;
++
++        if (!(bs = d2d_device_context_create_mask_invert_blend_state(context)))
++            return;
++        context->bs = bs;
++        ID2D1DeviceContext6_DrawImage(iface, image, target_offset, image_rect,
++                interpolation_mode, D2D1_COMPOSITE_MODE_SOURCE_OVER);
++        context->bs = prev_bs;
++        ID3D11BlendState_Release(bs);
++        return;
++    }
++
+     if (composite_mode != D2D1_COMPOSITE_MODE_SOURCE_OVER)
+         FIXME("Unhandled composite mode %#x.\n", composite_mode);
+ 
+diff --git a/dlls/msi/msi.c b/dlls/msi/msi.c
+index 4f966d6..7731174 100644
+--- a/dlls/msi/msi.c
++++ b/dlls/msi/msi.c
+@@ -2784,6 +2784,7 @@ static INSTALLSTATE MSI_GetComponentPath( const WCHAR *szProduct, const WCHAR *s
+                                           const WCHAR *szUserSid, MSIINSTALLCONTEXT ctx,
+                                           awstring *lpPathBuf, DWORD *pcchBuf )
+ {
++    WCHAR client[GUID_SIZE];
+     WCHAR *path = NULL, squashed_pc[SQUASHED_GUID_SIZE], squashed_comp[SQUASHED_GUID_SIZE];
+     HKEY hkey;
+     INSTALLSTATE state;
+@@ -2795,6 +2796,13 @@ static INSTALLSTATE MSI_GetComponentPath( const WCHAR *szProduct, const WCHAR *s
+     if (lpPathBuf->str.w && !pcchBuf)
+         return INSTALLSTATE_INVALIDARG;
+ 
++    /* Office Click-to-Run passes an empty product code: use the product owning the component */
++    if (!*szProduct)
++    {
++        if (MsiGetProductCodeW( szComponent, client )) return INSTALLSTATE_UNKNOWN;
++        szProduct = client;
++    }
++
+     if (!squash_guid( szProduct, squashed_pc ) || !squash_guid( szComponent, squashed_comp ))
+         return INSTALLSTATE_INVALIDARG;
+ 
+diff --git a/dlls/ole32/storage32.c b/dlls/ole32/storage32.c
+index 9397e96..e9d87f0 100644
+--- a/dlls/ole32/storage32.c
++++ b/dlls/ole32/storage32.c
+@@ -4324,8 +4324,23 @@ static ULONG StorageImpl_GetNextFreeBigBlock(
+   ILockBytes_Stat(This->lockBytes, &statstg, STATFLAG_NONAME);
+ 
+   if (neededSize.QuadPart > statstg.cbSize.QuadPart)
++  {
++    static const BYTE zeroes[MAX_BIG_BLOCK_SIZE];
++    ULARGE_INTEGER pos = statstg.cbSize;
++
+     ILockBytes_SetSize(This->lockBytes, neededSize);
+ 
++    /* Some ILockBytes implementations (e.g. the one in Office) don't support
++     * reading back data which has never been written, even below cbSize. */
++    while (pos.QuadPart < neededSize.QuadPart)
++    {
++      ULONG written = 0, count = min(neededSize.QuadPart - pos.QuadPart, sizeof(zeroes));
++
++      if (FAILED(StorageImpl_WriteAt(This, pos, zeroes, count, &written)) || !written) break;
++      pos.QuadPart += written;
++    }
++  }
++
+   This->prevFreeBlock = freeBlock;
+ 
+   return freeBlock;
+@@ -4700,6 +4715,10 @@ static HRESULT StorageImpl_Refresh(StorageImpl *This, BOOL new_object, BOOL crea
+     StorageUtl_WriteDWord(bigBlockBuffer, 0, BLOCK_SPECIAL);
+     StorageUtl_WriteDWord(bigBlockBuffer, sizeof(ULONG), BLOCK_END_OF_CHAIN);
+     StorageImpl_WriteBigBlock(This, 0, bigBlockBuffer);
++
++    /* The directory block is read back before being completely written. */
++    memset(bigBlockBuffer, 0, This->bigBlockSize);
++    StorageImpl_WriteBigBlock(This, 1, bigBlockBuffer);
+   }
+   else
+   {
